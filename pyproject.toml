@@ -19,6 +19,7 @@ python-dotenv = "^1.2.2"
 tqdm = "^4.67.3"
 loguru = "^0.7.3"
 tenacity = "^9.1.4"
+openpyxl = "^3.1.5"
 
 
 [tool.poetry.group.dev.dependencies]

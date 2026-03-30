@@ -65,18 +65,32 @@ class ProfileNavigator:
 
     def _validate_profile_loaded(self):
         """
-        Minimal + stable validation
+        Balanced validation:
+        - Ensure correct page
+        - Ensure not login
+        - Ensure page is usable (not blank / partial)
         """
-        try:
-            # Ensure main structure exists
-            self.page.wait_for_selector("main", timeout=10000)
 
-            # Ensure profile identity exists
-            if self.page.locator("h1").count() == 0:
-                raise Exception("Profile name not found")
+        current_url = self.page.url.lower()
 
-        except:
-            raise Exception("Profile content not loaded properly")
+        # must be profile URL
+        if "/in/" not in current_url:
+            raise Exception("Not a profile page")
+
+        # must not be login
+        if "login" in current_url:
+            raise Exception("Still on login page")
+
+        # wait for basic structure
+        self.page.wait_for_selector("main", timeout=10000)
+
+        # ensure page has some visible content (not blank)
+        if self.page.locator("body").inner_text().strip() == "":
+            raise Exception("Page loaded but empty")
+
+        # small stabilization delay
+        self.page.wait_for_timeout(1500)
+
 
     def _handle_manual_login(self):
         print("\n👉 ACTION REQUIRED:")

@@ -70,6 +70,7 @@ flowchart TD
 - Hybrid retrieval using metadata filtering and semantic search
 - Metadata-driven accuracy
 - Persistent vector storage
+- Skips already processed profiles to avoid redundant work
 
 ---
 
@@ -80,7 +81,10 @@ flowchart TD
 - Combined structured metadata with unstructured profile data for improved accuracy  
 - Designed hybrid retrieval (metadata + embeddings) for better precision and recall  
 - Precomputed summaries to reduce query-time computation
-- Treated LinkedIn as the single source of truth to eliminate inconsistencies and simplify data modeling  
+- Treated LinkedIn as the single source of truth to eliminate inconsistencies and simplify data modeling
+- Candidate filenames are generated using normalized Excel names to ensure consistency and readability
+- Duplicate names are handled using incremental suffixes (e.g., Rahul_Sharma, Rahul_Sharma_2)
+- Excel is treated as the source of identity, while LinkedIn is used only for data enrichment
 
 ---
 
@@ -158,6 +162,15 @@ This ensures:
 
 ---
 
+## ⚠️ Assumptions
+
+- Excel data contains valid and non-empty candidate names  
+- Duplicate names are limited and handled using incremental suffixes  
+- File naming prioritizes readability over global uniqueness  
+- The dataset is relatively stable (no frequent reordering or partial reprocessing)
+
+---
+
 ## 🧱 Metadata Design
 
 Each candidate record consists of:
@@ -192,6 +205,7 @@ Each candidate is summarized with:
 ## 📁 Project Structure
 - `data/` stores input files and downloaded resumes
 - `portfolio_pipeline/` contains core pipeline logic
+- `logs/` stores runtime logs generated during pipeline execution
 
 AI-Candidate-Retrieval-System/
 │
@@ -223,19 +237,109 @@ AI-Candidate-Retrieval-System/
 
 ## 🛠️ Setup
 
-- Requires Python 3.11+
+### 1. Install Python
+
+* Install Python **3.11+**
+* Verify:
 
 ```bash
-poetry install
+python --version
+```
+
+---
+
+### 2. Install Poetry (Recommended via pipx)
+
+```bash
+python -m pip install pipx
+python -m pipx ensurepath
+pipx install poetry
+```
+
+Verify:
+
+```bash
+poetry --version
+```
+
+---
+
+### 3. Initialize Project
+
+```bash
+poetry init
+```
+
+During setup:
+
+* Set Python version to: `>=3.11,<4.0`
+* Skip interactive dependency setup
+
+---
+
+### 4. Install Dependencies
+
+```bash
+poetry add pandas playwright beautifulsoup4 chromadb sentence-transformers fastapi uvicorn pypdf python-dotenv tqdm loguru tenacity openpyxl
+```
+
+---
+
+### 5. Install Playwright Browsers
+
+```bash
 poetry run playwright install
 ```
 
 ---
 
-## ▶️ Run
+### 6. Run Project
 
 ```bash
 poetry run python main.py
+```
+
+---
+
+## ⚠️ Important Notes
+
+* This project uses Poetry for dependency management and virtual environment isolation  
+* Excel reading requires `openpyxl` as an additional dependency 
+* Playwright requires browser installation before first run
+
+
+### ⚠️ Environment Note (Important)
+
+This project uses **Poetry-managed virtual environments**.
+
+All dependencies must be installed using:
+
+```bash
+poetry add <package>
+```
+
+❗ Do NOT use:
+
+```bash
+pip install <package>
+```
+
+Packages installed via `pip` may not be available inside the Poetry environment, leading to errors like:
+
+```text
+ModuleNotFoundError: No module named 'openpyxl'
+```
+
+If such an error occurs:
+
+```bash
+poetry add openpyxl
+```
+
+To verify installation:
+
+```bash
+poetry show openpyxl
 ```
 
 ---
@@ -258,6 +362,8 @@ poetry run python main.py
 - Support for larger datasets beyond initial static input  
 - Handle edge cases such as detecting logged-in user profiles (no "Save to PDF" option)
 - Detect and handle updates in LinkedIn profiles to refresh stale data
+- Deterministic file naming using hash-based identifiers to ensure consistency across reprocessing and scaling scenarios
+- Improve robustness of UI interaction by scoping element selection to specific sections (e.g., profile header) instead of global DOM scanning
 
 ---
 

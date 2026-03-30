@@ -1,72 +1,115 @@
-from playwright.sync_api import Page
-import os
-import time
+from pathlib import Path
+from portfolio_pipeline.utils.logger import get_logger
+
+logger = get_logger()
 
 
 class ResumeDownloader:
-    def __init__(self, page: Page, download_dir: str = "data/resumes"):
+    def __init__(self, page):
         self.page = page
-        self.download_dir = download_dir
-        os.makedirs(self.download_dir, exist_ok=True)
 
-    def download_resume(self, filename: str) -> str:
+    def _click_more_actions(self):
+        """
+        Robust click for 'More' button
+        """
+
         try:
-            print("Starting resume download...")
+            # try direct aria label first
+            btn = self.page.locator("button[aria-label*='More']").first
 
-            # 🔹 STEP 1 — Find visible "More actions"
-            buttons = self.page.locator("button[aria-label='More actions']")
-            count = buttons.count()
+            if btn.is_visible():
+                btn.scroll_into_view_if_needed()
+                btn.click()
+                self.page.wait_for_timeout(1000)
+                return True
 
-            visible_button = None
+        except:
+            pass
 
-            for i in range(count):
-                btn = buttons.nth(i)
-                if btn.is_visible():
-                    visible_button = btn
-                    break
+        # fallback: try all buttons
+        buttons = self.page.locator("button")
 
-            if not visible_button:
-                raise Exception("No visible 'More actions' button found")
+        for i in range(buttons.count()):
+            b = buttons.nth(i)
 
-            visible_button.scroll_into_view_if_needed()
-            time.sleep(1)
+            try:
+                if not b.is_visible():
+                    continue
 
-            # 🔹 STEP 2 — Click More (force)
-            visible_button.click(force=True)
+                text = (b.inner_text() or "").lower()
+                aria = (b.get_attribute("aria-label") or "").lower()
 
-            # 🔥 STEP 3 — Stabilization wait
-            time.sleep(2)
+                if "more" in text or "more" in aria:
+                    b.click()
+                    self.page.wait_for_timeout(1000)
+                    return True
 
-            # 🔹 STEP 4 — Try interaction multiple times
-            for attempt in range(3):
-                print(f"Trying to click 'Save to PDF' (Attempt {attempt+1})")
+            except:
+                continue
 
-                options = self.page.locator("span:has-text('Save to PDF')")
-                opt_count = options.count()
+        return False
 
-                for i in range(opt_count):
-                    opt = options.nth(i)
+        
+    def _click_save_pdf(self):
+        """
+        Use Playwright's text-based locator instead of manual DOM scanning
+        """
 
-                    if opt.is_visible():
-                        try:
-                            with self.page.expect_download(timeout=20000) as download_info:
-                                opt.click(force=True)
+        try:
+            # wait for dropdown to stabilize
+            self.page.wait_for_timeout(1500)
 
-                            download = download_info.value
+            # 🔥 direct text locator (Playwright engine)
+            option = self.page.locator("text=Save to PDF").first
 
-                            file_path = os.path.join(self.download_dir, f"{filename}.pdf")
-                            download.save_as(file_path)
+            # wait until visible
+            option.wait_for(state="visible", timeout=5000)
 
-                            print(f"Downloaded: {file_path}")
-                            return file_path
+            # scroll into view (important)
+            option.scroll_into_view_if_needed()
 
-                        except Exception:
-                            pass
+            # force click (LinkedIn overlays sometimes block)
+            option.click(force=True)
 
-                time.sleep(1)
+            self.page.wait_for_timeout(2000)
 
-            raise Exception("Failed to click 'Save to PDF' after retries")
+            return True
 
         except Exception as e:
-            print(f"Download failed: {e}")
+            return False
+    
+
+    def download_resume(self, file_name: str):
+        logger.info(f"Starting resume download for {file_name}")
+
+        try:
+            clicked = self._click_more_actions()
+
+            if not clicked:
+                logger.warning(f"{file_name} → 'More actions' not found (SKIPPED)")
+                return None
+
+            # 🔥 START download listener BEFORE clicking PDF
+            with self.page.expect_download(timeout=15000) as download_info:
+
+                saved = self._click_save_pdf()
+
+                if not saved:
+                    logger.warning(f"{file_name} → 'Save to PDF' not available (SKIPPED)")
+                    return None
+
+            download = download_info.value
+
+            # 🔥 DEFINE SAVE PATH
+            save_path = f"data/resumes/{file_name}.pdf"
+
+            # SAVE file
+            download.save_as(save_path)
+
+            logger.success(f"{file_name} → Saved to {save_path}")
+
+            return save_path
+
+        except Exception as e:
+            logger.error(f"{file_name} → Download failed: {e}")
             return None
